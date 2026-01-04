@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Majlis Session Fund Admin</title>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="app">
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loading-screen">
+      <div class="spinner"></div>
+      <p>Loading Majlis Fund Admin...</p>
+    </div>
+
+    <!-- Main Layout -->
+    <div id="main-layout" class="main-layout hidden">
+      <!-- Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <h1 class="logo">Majlis Fund</h1>
+          <button class="sidebar-toggle" id="sidebar-toggle">
+            <i class="bi bi-list"></i>
+          </button>
+        </div>
+
+        <nav class="sidebar-nav">
+          <a href="#" class="nav-link active" data-page="dashboard">
+            <i class="bi bi-speedometer2"></i>
+            <span>Dashboard</span>
+          </a>
+          <a href="#" class="nav-link" data-page="members">
+            <i class="bi bi-people"></i>
+            <span>Members</span>
+          </a>
+          <a href="#" class="nav-link" data-page="payments">
+            <i class="bi bi-cash-stack"></i>
+            <span>Payments</span>
+          </a>
+          <a href="#" class="nav-link" data-page="expenses">
+            <i class="bi bi-receipt"></i>
+            <span>Expenses</span>
+          </a>
+          <a href="#" class="nav-link" data-page="recurring">
+            <i class="bi bi-arrow-repeat"></i>
+            <span>Recurring</span>
+          </a>
+          <a href="#" class="nav-link" data-page="adjustments">
+            <i class="bi bi-sliders"></i>
+            <span>Adjustments</span>
+          </a>
+          <a href="#" class="nav-link" data-page="settlements">
+            <i class="bi bi-wallet2"></i>
+            <span>Settlements</span>
+          </a>
+          <a href="#" class="nav-link" data-page="reports">
+            <i class="bi bi-file-earmark-bar-graph"></i>
+            <span>Reports</span>
+          </a>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="cycle-info" id="cycle-info">
+            <span class="cycle-label">Current Cycle</span>
+            <span class="cycle-name" id="current-cycle-name">Loading...</span>
+            <span class="cycle-days" id="cycle-days-remaining"></span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="main-content">
+        <header class="top-bar">
+          <button class="menu-toggle" id="menu-toggle">
+            <i class="bi bi-list"></i>
+          </button>
+          <div class="page-title" id="page-title">Dashboard</div>
+          <div class="top-bar-actions">
+            <span class="saudi-date" id="saudi-date"></span>
+          </div>
+        </header>
+
+        <div class="content-area" id="content-area">
+          <!-- Pages will be loaded here -->
+        </div>
+      </main>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- Modal Container -->
+    <div class="modal-backdrop hidden" id="modal-backdrop"></div>
+    <div class="modal hidden" id="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-title">Modal</h3>
+        <button class="modal-close" id="modal-close">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- SheetJS for Excel Export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+
+  <!-- jsPDF for PDF Export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+  <?!= include('AppScript'); ?>
+  <?!= include('ApiClient'); ?>
+  <?!= include('Utils'); ?>
+  <?!= include('Components'); ?>
+  <?!= include('Pages'); ?>
+  <?!= include('App'); ?>
+</body>
+</html>

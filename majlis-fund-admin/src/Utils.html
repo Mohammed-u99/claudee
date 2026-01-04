@@ -1,0 +1,519 @@
+<script>
+/**
+ * Utility Functions
+ */
+
+// ============================================
+// Date Utilities (Saudi Arabia Timezone)
+// ============================================
+
+const TIMEZONE = 'Asia/Riyadh';
+
+/**
+ * Get current date in Saudi Arabia timezone as YYYY-MM-DD
+ */
+function getTodaySaudi() {
+  const options = { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' };
+  const parts = new Intl.DateTimeFormat('en-CA', options).formatToParts(new Date());
+  const dateParts = {};
+  parts.forEach(p => dateParts[p.type] = p.value);
+  return `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+}
+
+/**
+ * Get current datetime in Saudi Arabia timezone
+ */
+function getNowSaudi() {
+  return new Date().toLocaleString('en-US', { timeZone: TIMEZONE });
+}
+
+/**
+ * Format date string for display
+ */
+function formatDateDisplay(dateStr) {
+  if (!dateStr) return '';
+  const date = new Date(dateStr + 'T00:00:00');
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: TIMEZONE
+  });
+}
+
+/**
+ * Format datetime string for display
+ */
+function formatDateTimeDisplay(isoStr) {
+  if (!isoStr) return '';
+  const date = new Date(isoStr);
+  return date.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: TIMEZONE
+  });
+}
+
+// ============================================
+// Number Formatting
+// ============================================
+
+/**
+ * Format number as SAR currency
+ */
+function formatCurrency(amount) {
+  const num = parseFloat(amount) || 0;
+  return num.toLocaleString('en-SA', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }) + ' SAR';
+}
+
+/**
+ * Format number with sign
+ */
+function formatCurrencyWithSign(amount) {
+  const num = parseFloat(amount) || 0;
+  const sign = num >= 0 ? '+' : '';
+  return sign + formatCurrency(num);
+}
+
+/**
+ * Round to 2 decimal places
+ */
+function roundToTwo(num) {
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+// ============================================
+// DOM Utilities
+// ============================================
+
+/**
+ * Shorthand for querySelector
+ */
+function $(selector) {
+  return document.querySelector(selector);
+}
+
+/**
+ * Shorthand for querySelectorAll
+ */
+function $$(selector) {
+  return document.querySelectorAll(selector);
+}
+
+/**
+ * Create element with attributes
+ */
+function createElement(tag, attrs = {}, children = []) {
+  const el = document.createElement(tag);
+  Object.entries(attrs).forEach(([key, value]) => {
+    if (key === 'className') {
+      el.className = value;
+    } else if (key === 'textContent') {
+      el.textContent = value;
+    } else if (key === 'innerHTML') {
+      el.innerHTML = value;
+    } else if (key.startsWith('on')) {
+      el.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key === 'dataset') {
+      Object.entries(value).forEach(([k, v]) => el.dataset[k] = v);
+    } else {
+      el.setAttribute(key, value);
+    }
+  });
+  children.forEach(child => {
+    if (typeof child === 'string') {
+      el.appendChild(document.createTextNode(child));
+    } else if (child) {
+      el.appendChild(child);
+    }
+  });
+  return el;
+}
+
+/**
+ * HTML escape
+ */
+function escapeHtml(str) {
+  if (!str) return '';
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ============================================
+// Toast Notifications
+// ============================================
+
+const Toast = {
+  container: null,
+
+  init() {
+    this.container = $('#toast-container');
+  },
+
+  show(message, type = 'info', duration = 4000) {
+    const icons = {
+      success: 'bi-check-circle-fill',
+      error: 'bi-x-circle-fill',
+      warning: 'bi-exclamation-circle-fill',
+      info: 'bi-info-circle-fill'
+    };
+
+    const toast = createElement('div', { className: `toast toast-${type}` }, [
+      createElement('i', { className: `bi ${icons[type]} toast-icon` }),
+      createElement('span', { className: 'toast-message', textContent: message }),
+      createElement('button', {
+        className: 'toast-close',
+        textContent: '\u00d7',
+        onClick: () => this.dismiss(toast)
+      })
+    ]);
+
+    this.container.appendChild(toast);
+
+    if (duration > 0) {
+      setTimeout(() => this.dismiss(toast), duration);
+    }
+
+    return toast;
+  },
+
+  dismiss(toast) {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100%)';
+    setTimeout(() => toast.remove(), 200);
+  },
+
+  success(message) {
+    return this.show(message, 'success');
+  },
+
+  error(message) {
+    return this.show(message, 'error', 6000);
+  },
+
+  warning(message) {
+    return this.show(message, 'warning');
+  },
+
+  info(message) {
+    return this.show(message, 'info');
+  }
+};
+
+// ============================================
+// Modal
+// ============================================
+
+const Modal = {
+  backdrop: null,
+  modal: null,
+  titleEl: null,
+  bodyEl: null,
+  footerEl: null,
+
+  init() {
+    this.backdrop = $('#modal-backdrop');
+    this.modal = $('#modal');
+    this.titleEl = $('#modal-title');
+    this.bodyEl = $('#modal-body');
+    this.footerEl = $('#modal-footer');
+
+    $('#modal-close').addEventListener('click', () => this.close());
+    this.backdrop.addEventListener('click', () => this.close());
+  },
+
+  open(options = {}) {
+    const { title = 'Modal', body = '', footer = '', size = 'default', onClose } = options;
+
+    this.titleEl.textContent = title;
+    this.bodyEl.innerHTML = body;
+    this.footerEl.innerHTML = footer;
+    this.onClose = onClose;
+
+    this.modal.classList.remove('modal-lg');
+    if (size === 'lg') this.modal.classList.add('modal-lg');
+
+    this.backdrop.classList.remove('hidden');
+    this.modal.classList.remove('hidden');
+
+    requestAnimationFrame(() => {
+      this.backdrop.classList.add('show');
+      this.modal.classList.add('show');
+    });
+  },
+
+  close() {
+    this.backdrop.classList.remove('show');
+    this.modal.classList.remove('show');
+
+    setTimeout(() => {
+      this.backdrop.classList.add('hidden');
+      this.modal.classList.add('hidden');
+      if (this.onClose) this.onClose();
+    }, 200);
+  },
+
+  confirm(message, onConfirm) {
+    this.open({
+      title: 'Confirm Action',
+      body: `<p>${escapeHtml(message)}</p>`,
+      footer: `
+        <button class="btn btn-secondary" id="modal-cancel">Cancel</button>
+        <button class="btn btn-danger" id="modal-confirm">Confirm</button>
+      `
+    });
+
+    $('#modal-cancel').addEventListener('click', () => this.close());
+    $('#modal-confirm').addEventListener('click', () => {
+      this.close();
+      onConfirm();
+    });
+  },
+
+  prompt(title, fields, onSubmit) {
+    let formHtml = '<form id="modal-form">';
+    fields.forEach(field => {
+      formHtml += `
+        <div class="form-group">
+          <label class="form-label ${field.required ? 'required' : ''}">${escapeHtml(field.label)}</label>
+          ${this.renderField(field)}
+        </div>
+      `;
+    });
+    formHtml += '</form>';
+
+    this.open({
+      title: title,
+      body: formHtml,
+      footer: `
+        <button class="btn btn-secondary" id="modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="modal-submit">Submit</button>
+      `
+    });
+
+    $('#modal-cancel').addEventListener('click', () => this.close());
+    $('#modal-submit').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const form = $('#modal-form');
+      const formData = new FormData(form);
+      const data = Object.fromEntries(formData.entries());
+
+      // Basic validation
+      let valid = true;
+      fields.forEach(field => {
+        if (field.required && !data[field.name]) {
+          valid = false;
+          form.querySelector(`[name="${field.name}"]`).classList.add('error');
+        }
+      });
+
+      if (valid) {
+        await onSubmit(data);
+      }
+    });
+  },
+
+  renderField(field) {
+    const value = field.value !== undefined ? escapeHtml(field.value) : '';
+    const required = field.required ? 'required' : '';
+
+    switch (field.type) {
+      case 'select':
+        let options = field.options.map(opt =>
+          `<option value="${escapeHtml(opt.value)}" ${opt.value === field.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+        ).join('');
+        return `<select class="form-control" name="${field.name}" ${required}>${options}</select>`;
+
+      case 'textarea':
+        return `<textarea class="form-control" name="${field.name}" ${required}>${value}</textarea>`;
+
+      case 'number':
+        return `<input type="number" class="form-control" name="${field.name}" value="${value}" step="${field.step || '0.01'}" min="${field.min || '0'}" ${required}>`;
+
+      case 'date':
+        return `<input type="date" class="form-control" name="${field.name}" value="${value}" ${required}>`;
+
+      default:
+        return `<input type="${field.type || 'text'}" class="form-control" name="${field.name}" value="${value}" ${required}>`;
+    }
+  }
+};
+
+// ============================================
+// Loading State
+// ============================================
+
+const Loading = {
+  show(element) {
+    if (element) {
+      element.classList.add('loading');
+      element.innerHTML = '<div class="spinner"></div>';
+    }
+  },
+
+  hide(element, content) {
+    if (element) {
+      element.classList.remove('loading');
+      element.innerHTML = content;
+    }
+  }
+};
+
+// ============================================
+// Status Badge Helpers
+// ============================================
+
+function getStatusBadge(status) {
+  const badges = {
+    'Paid': 'badge-success',
+    'Paid by Credit': 'badge-success',
+    'Partial': 'badge-warning',
+    'Not Paid': 'badge-danger',
+    'Active': 'badge-success',
+    'Left': 'badge-secondary',
+    'Pending Settlement': 'badge-warning',
+    'Open': 'badge-primary',
+    'Closed': 'badge-secondary'
+  };
+  return `<span class="badge ${badges[status] || 'badge-secondary'}">${escapeHtml(status)}</span>`;
+}
+
+function getBalanceClass(balance) {
+  if (balance > 0) return 'text-success';
+  if (balance < 0) return 'text-danger';
+  return '';
+}
+
+// ============================================
+// Table Helpers
+// ============================================
+
+function renderTable(columns, rows, options = {}) {
+  const { emptyMessage = 'No data available', actions = null } = options;
+
+  if (rows.length === 0) {
+    return `
+      <div class="empty-state">
+        <i class="bi bi-inbox empty-icon"></i>
+        <h4 class="empty-title">${escapeHtml(emptyMessage)}</h4>
+      </div>
+    `;
+  }
+
+  let html = '<div class="table-container"><table class="table">';
+
+  // Header
+  html += '<thead><tr>';
+  columns.forEach(col => {
+    html += `<th class="${col.align === 'right' ? 'text-right' : ''}">${escapeHtml(col.label)}</th>`;
+  });
+  if (actions) {
+    html += '<th class="text-right">Actions</th>';
+  }
+  html += '</tr></thead>';
+
+  // Body
+  html += '<tbody>';
+  rows.forEach(row => {
+    html += '<tr>';
+    columns.forEach(col => {
+      const value = col.render ? col.render(row) : (row[col.key] || '');
+      html += `<td class="${col.align === 'right' ? 'numeric' : ''}">${value}</td>`;
+    });
+    if (actions) {
+      html += `<td class="actions">${actions(row)}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += '</tbody></table></div>';
+
+  return html;
+}
+
+// ============================================
+// Export Utilities
+// ============================================
+
+const ExportUtils = {
+  /**
+   * Export data to Excel using SheetJS
+   */
+  toExcel(data, filename) {
+    const wb = XLSX.utils.book_new();
+
+    Object.entries(data).forEach(([sheetName, rows]) => {
+      const ws = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31));
+    });
+
+    XLSX.writeFile(wb, `${filename}.xlsx`);
+  },
+
+  /**
+   * Export data to PDF using jsPDF
+   */
+  toPdf(title, data, filename) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    doc.setFontSize(18);
+    doc.text(title, 14, 22);
+
+    doc.setFontSize(10);
+    doc.text(`Generated: ${formatDateTimeDisplay(new Date().toISOString())}`, 14, 30);
+
+    let y = 40;
+
+    Object.entries(data).forEach(([sectionTitle, rows]) => {
+      if (y > 250) {
+        doc.addPage();
+        y = 20;
+      }
+
+      doc.setFontSize(14);
+      doc.text(sectionTitle, 14, y);
+      y += 8;
+
+      if (rows.length > 0) {
+        const columns = Object.keys(rows[0]);
+        const tableData = rows.map(row => columns.map(col => String(row[col] || '')));
+
+        doc.autoTable({
+          head: [columns],
+          body: tableData,
+          startY: y,
+          styles: { fontSize: 8 },
+          headStyles: { fillColor: [37, 99, 235] }
+        });
+
+        y = doc.lastAutoTable.finalY + 15;
+      }
+    });
+
+    doc.save(`${filename}.pdf`);
+  }
+};
+
+// ============================================
+// Debounce
+// ============================================
+
+function debounce(func, wait) {
+  let timeout;
+  return function executedFunction(...args) {
+    const later = () => {
+      clearTimeout(timeout);
+      func(...args);
+    };
+    clearTimeout(timeout);
+    timeout = setTimeout(later, wait);
+  };
+}
+</script>

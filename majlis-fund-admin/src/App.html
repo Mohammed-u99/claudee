@@ -1,0 +1,181 @@
+<script>
+/**
+ * Main Application
+ */
+
+const App = {
+  currentPage: 'dashboard',
+
+  async init() {
+    try {
+      // Initialize utilities
+      Toast.init();
+      Modal.init();
+
+      // Update Saudi date display
+      this.updateSaudiDate();
+      setInterval(() => this.updateSaudiDate(), 60000);
+
+      // Load reference data
+      await DataCache.loadAll();
+
+      // Update cycle info
+      this.updateCycleInfo();
+
+      // Setup navigation
+      this.setupNavigation();
+
+      // Setup sidebar toggle
+      this.setupSidebar();
+
+      // Load initial page
+      await this.navigateTo('dashboard');
+
+      // Hide loading screen
+      $('#loading-screen').classList.add('hidden');
+      $('#main-layout').classList.remove('hidden');
+
+    } catch (error) {
+      console.error('App initialization failed:', error);
+      $('#loading-screen').innerHTML = `
+        <div class="text-danger">
+          <h3>Failed to load application</h3>
+          <p>${escapeHtml(error.message)}</p>
+          <button class="btn btn-primary mt-2" onclick="location.reload()">Retry</button>
+        </div>
+      `;
+    }
+  },
+
+  updateSaudiDate() {
+    const dateEl = $('#saudi-date');
+    if (dateEl) {
+      dateEl.textContent = formatDateDisplay(getTodaySaudi());
+    }
+  },
+
+  updateCycleInfo() {
+    const currentCycle = DataCache.getCurrentCycle();
+    const nameEl = $('#current-cycle-name');
+    const daysEl = $('#cycle-days-remaining');
+
+    if (currentCycle && nameEl) {
+      nameEl.textContent = currentCycle.cycleName;
+
+      if (daysEl) {
+        const today = new Date(getTodaySaudi());
+        const endDate = new Date(currentCycle.endDate);
+        const days = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
+        daysEl.textContent = `${Math.max(0, days)} days remaining`;
+      }
+    }
+  },
+
+  setupNavigation() {
+    const navLinks = $$('.nav-link');
+    navLinks.forEach(link => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const page = link.dataset.page;
+        if (page) {
+          this.navigateTo(page);
+
+          // Close sidebar on mobile
+          if (window.innerWidth <= 1024) {
+            $('#sidebar').classList.remove('open');
+          }
+        }
+      });
+    });
+  },
+
+  setupSidebar() {
+    const menuToggle = $('#menu-toggle');
+    const sidebar = $('#sidebar');
+
+    if (menuToggle && sidebar) {
+      menuToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('open');
+      });
+    }
+
+    // Close sidebar when clicking outside on mobile
+    document.addEventListener('click', (e) => {
+      if (window.innerWidth <= 1024 &&
+          sidebar.classList.contains('open') &&
+          !sidebar.contains(e.target) &&
+          !menuToggle.contains(e.target)) {
+        sidebar.classList.remove('open');
+      }
+    });
+  },
+
+  async navigateTo(page) {
+    // Update active nav link
+    $$('.nav-link').forEach(link => {
+      link.classList.toggle('active', link.dataset.page === page);
+    });
+
+    // Update page title
+    const titles = {
+      dashboard: 'Dashboard',
+      members: 'Members',
+      payments: 'Payments',
+      expenses: 'Expenses',
+      recurring: 'Recurring Expenses',
+      adjustments: 'Adjustments',
+      settlements: 'Settlements',
+      reports: 'Reports'
+    };
+    $('#page-title').textContent = titles[page] || page;
+
+    // Render page
+    this.currentPage = page;
+
+    switch (page) {
+      case 'dashboard':
+        await renderDashboard();
+        break;
+      case 'members':
+        await renderMembers();
+        break;
+      case 'payments':
+        await renderPayments();
+        break;
+      case 'expenses':
+        await renderExpenses();
+        break;
+      case 'recurring':
+        await renderRecurring();
+        break;
+      case 'adjustments':
+        await renderAdjustments();
+        break;
+      case 'settlements':
+        await renderSettlements();
+        break;
+      case 'reports':
+        await renderReports();
+        break;
+      default:
+        $('#content-area').innerHTML = `<div class="card"><div class="card-body">Page not found: ${escapeHtml(page)}</div></div>`;
+    }
+  },
+
+  async refresh() {
+    await DataCache.loadAll();
+    this.updateCycleInfo();
+    await this.navigateTo(this.currentPage);
+  }
+};
+
+// Initialize on DOM ready
+document.addEventListener('DOMContentLoaded', () => {
+  App.init();
+});
+
+// Global refresh function
+function refreshApp() {
+  App.refresh();
+}
+</script>

@@ -1,0 +1,1138 @@
+<script>
+/**
+ * Page Renderers
+ */
+
+// ============================================
+// Dashboard Page
+// ============================================
+
+async function renderDashboard() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getDashboard();
+    if (!result.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(result.error?.message)}</div></div>`;
+      return;
+    }
+
+    const data = result.data;
+    const cash = data.fundStatus.currentCash;
+    const cashClass = cash < 0 ? 'danger' : 'success';
+
+    content.innerHTML = `
+      <!-- Stats Cards -->
+      <div class="stats-grid">
+        <div class="stat-card ${cashClass}">
+          <div class="stat-header">
+            <div class="stat-icon"><i class="bi bi-wallet2"></i></div>
+          </div>
+          <div class="stat-value">${formatCurrency(cash)}</div>
+          <div class="stat-label">Fund Cash Balance ${cash < 0 ? '(NEGATIVE)' : ''}</div>
+        </div>
+
+        <div class="stat-card primary">
+          <div class="stat-header">
+            <div class="stat-icon"><i class="bi bi-people"></i></div>
+          </div>
+          <div class="stat-value">${data.memberStatus.totalActive}</div>
+          <div class="stat-label">Active Members</div>
+        </div>
+
+        <div class="stat-card warning">
+          <div class="stat-header">
+            <div class="stat-icon"><i class="bi bi-exclamation-circle"></i></div>
+          </div>
+          <div class="stat-value">${formatCurrency(data.currentCycleDues.totalOutstanding)}</div>
+          <div class="stat-label">Outstanding This Cycle</div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-header">
+            <div class="stat-icon"><i class="bi bi-calendar-check"></i></div>
+          </div>
+          <div class="stat-value">${data.currentCycle.daysRemaining}</div>
+          <div class="stat-label">Days Remaining</div>
+        </div>
+      </div>
+
+      <!-- Dues Summary & Member Status -->
+      <div class="stats-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Dues Summary - ${escapeHtml(data.currentCycle.cycleName)}</h3>
+          </div>
+          <div class="card-body">
+            <div class="d-flex justify-between mb-1">
+              <span>Total Due:</span>
+              <strong>${formatCurrency(data.currentCycleDues.totalDue)}</strong>
+            </div>
+            <div class="d-flex justify-between mb-1">
+              <span>Total Paid:</span>
+              <strong class="text-success">${formatCurrency(data.currentCycleDues.totalPaid)}</strong>
+            </div>
+            <div class="d-flex justify-between mb-1">
+              <span>Credit Applied:</span>
+              <strong>${formatCurrency(data.currentCycleDues.totalCreditApplied)}</strong>
+            </div>
+            <div class="d-flex justify-between mb-1">
+              <span>Outstanding:</span>
+              <strong class="text-danger">${formatCurrency(data.currentCycleDues.totalOutstanding)}</strong>
+            </div>
+            <hr>
+            <div class="d-flex gap-2 flex-wrap">
+              <span class="badge badge-success">${data.currentCycleDues.paidCount} Paid</span>
+              <span class="badge badge-warning">${data.currentCycleDues.partialCount} Partial</span>
+              <span class="badge badge-danger">${data.currentCycleDues.unpaidCount} Unpaid</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Quick Actions</h3>
+          </div>
+          <div class="card-body">
+            <button class="btn btn-primary mb-1" style="width: 100%" onclick="showPaymentForm(null, () => renderDashboard())">
+              <i class="bi bi-cash-stack"></i> Record Payment
+            </button>
+            <button class="btn btn-secondary mb-1" style="width: 100%" onclick="showExpenseForm(null, () => renderDashboard())">
+              <i class="bi bi-receipt"></i> Record Expense
+            </button>
+            <button class="btn btn-outline mb-1" style="width: 100%" onclick="showMemberForm(null, () => renderDashboard())">
+              <i class="bi bi-person-plus"></i> Add Member
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Member Balances -->
+      <div class="card mt-2">
+        <div class="card-header">
+          <h3 class="card-title">Member Status</h3>
+        </div>
+        <div class="card-body">
+          ${renderMemberBalancesTable(data.memberBalances)}
+        </div>
+      </div>
+    `;
+
+    // Update pending settlements warning
+    if (data.fundStatus.pendingSettlements > 0) {
+      Toast.warning(`Pending settlements: ${formatCurrency(data.fundStatus.pendingSettlements)}`);
+    }
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error loading dashboard: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function renderMemberBalancesTable(balances) {
+  const columns = [
+    { key: 'displayName', label: 'Member' },
+    {
+      key: 'effectiveBalance',
+      label: 'Balance',
+      align: 'right',
+      render: (row) => `<span class="${getBalanceClass(row.effectiveBalance)}">${formatCurrency(row.effectiveBalance)}</span>`
+    },
+    {
+      key: 'pendingCredit',
+      label: 'Pending Credit',
+      align: 'right',
+      render: (row) => row.pendingCredit > 0 ? formatCurrency(row.pendingCredit) : '-'
+    },
+    {
+      key: 'currentCycleStatus',
+      label: 'This Cycle',
+      render: (row) => getStatusBadge(row.currentCycleStatus)
+    }
+  ];
+
+  return renderTable(columns, balances, { emptyMessage: 'No active members' });
+}
+
+// ============================================
+// Members Page
+// ============================================
+
+async function renderMembers() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getMembers();
+    if (!result.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(result.error?.message)}</div></div>`;
+      return;
+    }
+
+    const members = result.data.members;
+
+    content.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Members</h3>
+          <button class="btn btn-primary" id="add-member-btn">
+            <i class="bi bi-plus"></i> Add Member
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="search-box">
+              <i class="bi bi-search"></i>
+              <input type="text" class="form-control" id="member-search" placeholder="Search members...">
+            </div>
+            <div class="filter-group">
+              <select class="form-control" id="status-filter">
+                <option value="">All Status</option>
+                <option value="Active">Active</option>
+                <option value="Left">Left</option>
+                <option value="Pending Settlement">Pending Settlement</option>
+              </select>
+            </div>
+          </div>
+          <div id="members-table">
+            ${renderMembersTable(members)}
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Event listeners
+    $('#add-member-btn').addEventListener('click', () => showMemberForm(null, () => renderMembers()));
+
+    $('#member-search').addEventListener('input', debounce((e) => {
+      filterMembers(members, e.target.value, $('#status-filter').value);
+    }, 300));
+
+    $('#status-filter').addEventListener('change', (e) => {
+      filterMembers(members, $('#member-search').value, e.target.value);
+    });
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function filterMembers(members, search, status) {
+  let filtered = members;
+
+  if (search) {
+    const term = search.toLowerCase();
+    filtered = filtered.filter(m => m.displayName.toLowerCase().includes(term));
+  }
+
+  if (status) {
+    filtered = filtered.filter(m => m.status === status);
+  }
+
+  $('#members-table').innerHTML = renderMembersTable(filtered);
+}
+
+function renderMembersTable(members) {
+  const columns = [
+    { key: 'displayName', label: 'Name' },
+    { key: 'status', label: 'Status', render: (row) => getStatusBadge(row.status) },
+    { key: 'joinCycleName', label: 'Joined' },
+    { key: 'endCycleName', label: 'Left', render: (row) => row.endCycleName || '-' },
+    {
+      key: 'effectiveBalance',
+      label: 'Balance',
+      align: 'right',
+      render: (row) => `<span class="${getBalanceClass(row.effectiveBalance)}">${formatCurrency(row.effectiveBalance)}</span>`
+    },
+    { key: 'phone', label: 'Phone', render: (row) => row.phone || '-' }
+  ];
+
+  const actions = (row) => {
+    let btns = `<button class="btn btn-icon btn-sm btn-outline" onclick="showMemberDetails('${row.memberId}')" title="View"><i class="bi bi-eye"></i></button>`;
+    btns += `<button class="btn btn-icon btn-sm btn-outline" onclick="editMember('${row.memberId}')" title="Edit"><i class="bi bi-pencil"></i></button>`;
+
+    if (row.status === 'Active') {
+      btns += `<button class="btn btn-icon btn-sm btn-outline" onclick="markMemberLeft('${row.memberId}')" title="Mark as Left"><i class="bi bi-box-arrow-right"></i></button>`;
+    }
+
+    if (row.status === 'Pending Settlement') {
+      btns += `<button class="btn btn-icon btn-sm btn-success" onclick="settleMember('${row.memberId}')" title="Settle"><i class="bi bi-wallet2"></i></button>`;
+    }
+
+    return btns;
+  };
+
+  return renderTable(columns, members, { emptyMessage: 'No members found', actions });
+}
+
+async function editMember(memberId) {
+  const result = await Api.getMember(memberId);
+  if (result.success) {
+    showMemberForm(result.data, () => renderMembers());
+  }
+}
+
+async function markMemberLeft(memberId) {
+  Modal.confirm('Mark this member as left?', async () => {
+    const result = await Api.memberLeave(memberId, DataCache.getCurrentCycle()?.cycleId);
+    if (result.success) {
+      Toast.success('Member marked as left');
+      await DataCache.loadAll();
+      renderMembers();
+    } else {
+      Toast.error(result.error?.message);
+    }
+  });
+}
+
+async function settleMember(memberId) {
+  const result = await Api.getMember(memberId);
+  if (result.success && result.data.effectiveBalance < 0) {
+    showSettlementForm(result.data, () => {
+      DataCache.loadAll();
+      renderMembers();
+    });
+  }
+}
+
+async function showMemberDetails(memberId) {
+  const result = await Api.getMember(memberId);
+  if (!result.success) {
+    Toast.error(result.error?.message);
+    return;
+  }
+
+  const member = result.data;
+
+  Modal.open({
+    title: member.displayName,
+    size: 'lg',
+    body: `
+      <div class="d-flex gap-2 mb-2">
+        ${getStatusBadge(member.status)}
+        <span class="text-muted">Joined: ${escapeHtml(member.joinCycleName)}</span>
+        ${member.endCycleName ? `<span class="text-muted">Left: ${escapeHtml(member.endCycleName)}</span>` : ''}
+      </div>
+
+      <div class="stats-grid mb-2">
+        <div class="stat-card">
+          <div class="stat-value ${getBalanceClass(member.effectiveBalance)}">${formatCurrency(member.effectiveBalance)}</div>
+          <div class="stat-label">Effective Balance</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${formatCurrency(member.pendingCredit)}</div>
+          <div class="stat-label">Pending Credit</div>
+        </div>
+      </div>
+
+      ${member.currentCycleDue ? `
+        <div class="card">
+          <div class="card-header"><h4 class="card-title">Current Cycle Due</h4></div>
+          <div class="card-body">
+            <p>Due: ${formatCurrency(member.currentCycleDue.amount)}</p>
+            <p>Paid: ${formatCurrency(member.currentCycleDue.paidAmount)}</p>
+            <p>Credit Applied: ${formatCurrency(member.currentCycleDue.creditApplied)}</p>
+            <p>Net Due: ${formatCurrency(member.currentCycleDue.netDue)}</p>
+            <p>Status: ${getStatusBadge(member.currentCycleDue.status)}</p>
+          </div>
+        </div>
+      ` : ''}
+
+      ${member.phone ? `<p class="mt-2"><strong>Phone:</strong> ${escapeHtml(member.phone)}</p>` : ''}
+      ${member.notes ? `<p><strong>Notes:</strong> ${escapeHtml(member.notes)}</p>` : ''}
+    `,
+    footer: '<button class="btn btn-secondary" onclick="Modal.close()">Close</button>'
+  });
+}
+
+// ============================================
+// Payments Page
+// ============================================
+
+async function renderPayments() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const [paymentsRes, cyclesRes] = await Promise.all([
+      Api.getPayments(),
+      Api.getCycles()
+    ]);
+
+    if (!paymentsRes.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(paymentsRes.error?.message)}</div></div>`;
+      return;
+    }
+
+    const payments = paymentsRes.data.payments;
+    const currentCycleId = DataCache.getCurrentCycle()?.cycleId;
+
+    content.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Payments</h3>
+          <button class="btn btn-primary" id="add-payment-btn">
+            <i class="bi bi-plus"></i> Record Payment
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="filter-group">
+              ${renderCycleSelector(currentCycleId, (cycleId) => filterPaymentsByCycle(payments, cycleId), { includeAll: true })}
+            </div>
+          </div>
+          <div id="payments-table">
+            ${renderPaymentsTable(payments)}
+          </div>
+          <div class="card-footer">
+            <strong>Total: ${formatCurrency(paymentsRes.data.total)}</strong>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $('#add-payment-btn').addEventListener('click', () => showPaymentForm(null, () => renderPayments()));
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function filterPaymentsByCycle(payments, cycleId) {
+  const filtered = cycleId ? payments.filter(p => p.cycleId === cycleId) : payments;
+  $('#payments-table').innerHTML = renderPaymentsTable(filtered);
+}
+
+function renderPaymentsTable(payments) {
+  const currentCycle = DataCache.getCurrentCycle();
+
+  const columns = [
+    { key: 'operationDate', label: 'Date', render: (row) => formatDateDisplay(row.operationDate) },
+    { key: 'memberName', label: 'Member' },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.amount) },
+    { key: 'method', label: 'Method' },
+    { key: 'bankName', label: 'Bank', render: (row) => row.bankName || '-' },
+    { key: 'cycleName', label: 'Cycle' }
+  ];
+
+  const actions = (row) => {
+    const isOpen = row.cycleId === currentCycle?.cycleId && currentCycle?.status === 'Open';
+    if (!isOpen) return '<span class="text-muted">Locked</span>';
+
+    return `
+      <button class="btn btn-icon btn-sm btn-outline" onclick="editPayment('${row.paymentId}')" title="Edit"><i class="bi bi-pencil"></i></button>
+      <button class="btn btn-icon btn-sm btn-danger" onclick="deletePayment('${row.paymentId}')" title="Delete"><i class="bi bi-trash"></i></button>
+    `;
+  };
+
+  return renderTable(columns, payments, { emptyMessage: 'No payments found', actions });
+}
+
+async function editPayment(paymentId) {
+  const result = await Api.getPayments({ paymentId });
+  const payment = result.data?.payments?.find(p => p.paymentId === paymentId);
+  if (payment) {
+    showPaymentForm(payment, () => renderPayments());
+  }
+}
+
+function deletePayment(paymentId) {
+  confirmDelete('Payment', paymentId, Api.deletePayment, () => renderPayments());
+}
+
+// ============================================
+// Expenses Page
+// ============================================
+
+async function renderExpenses() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getExpenses();
+    if (!result.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(result.error?.message)}</div></div>`;
+      return;
+    }
+
+    const expenses = result.data.expenses;
+    const currentCycleId = DataCache.getCurrentCycle()?.cycleId;
+
+    content.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Expenses</h3>
+          <button class="btn btn-primary" id="add-expense-btn">
+            <i class="bi bi-plus"></i> Record Expense
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="filter-group">
+              ${renderCycleSelector(currentCycleId, (cycleId) => filterExpensesByCycle(expenses, cycleId), { includeAll: true })}
+              <select class="form-control" id="expense-type-filter">
+                <option value="">All Types</option>
+                <option value="General">General</option>
+                <option value="Member Purchase">Member Purchase</option>
+              </select>
+            </div>
+          </div>
+          <div id="expenses-table">
+            ${renderExpensesTable(expenses)}
+          </div>
+          <div class="card-footer">
+            <strong>Total: ${formatCurrency(result.data.total)}</strong>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $('#add-expense-btn').addEventListener('click', () => showExpenseForm(null, () => renderExpenses()));
+
+    $('#expense-type-filter').addEventListener('change', (e) => {
+      const cycleId = $('#cycle-selector').value;
+      let filtered = expenses;
+      if (cycleId) filtered = filtered.filter(exp => exp.cycleId === cycleId);
+      if (e.target.value) filtered = filtered.filter(exp => exp.type === e.target.value);
+      $('#expenses-table').innerHTML = renderExpensesTable(filtered);
+    });
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function filterExpensesByCycle(expenses, cycleId) {
+  const typeFilter = $('#expense-type-filter')?.value;
+  let filtered = cycleId ? expenses.filter(e => e.cycleId === cycleId) : expenses;
+  if (typeFilter) filtered = filtered.filter(e => e.type === typeFilter);
+  $('#expenses-table').innerHTML = renderExpensesTable(filtered);
+}
+
+function renderExpensesTable(expenses) {
+  const currentCycle = DataCache.getCurrentCycle();
+
+  const columns = [
+    { key: 'operationDate', label: 'Date', render: (row) => formatDateDisplay(row.operationDate) },
+    { key: 'description', label: 'Description' },
+    { key: 'categoryName', label: 'Category' },
+    { key: 'type', label: 'Type', render: (row) => row.type === 'Member Purchase' ? `<span class="badge badge-primary">Member: ${row.memberName}</span>` : row.type },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.amount) },
+    { key: 'cycleName', label: 'Cycle' }
+  ];
+
+  const actions = (row) => {
+    const isOpen = row.cycleId === currentCycle?.cycleId && currentCycle?.status === 'Open';
+    if (!isOpen) return '<span class="text-muted">Locked</span>';
+
+    return `
+      <button class="btn btn-icon btn-sm btn-outline" onclick="editExpense('${row.expenseId}')" title="Edit"><i class="bi bi-pencil"></i></button>
+      <button class="btn btn-icon btn-sm btn-danger" onclick="deleteExpense('${row.expenseId}')" title="Delete"><i class="bi bi-trash"></i></button>
+    `;
+  };
+
+  return renderTable(columns, expenses, { emptyMessage: 'No expenses found', actions });
+}
+
+async function editExpense(expenseId) {
+  const result = await Api.getExpenses();
+  const expense = result.data?.expenses?.find(e => e.expenseId === expenseId);
+  if (expense) {
+    showExpenseForm(expense, () => renderExpenses());
+  }
+}
+
+function deleteExpense(expenseId) {
+  confirmDelete('Expense', expenseId, Api.deleteExpense, () => renderExpenses());
+}
+
+// ============================================
+// Recurring Expenses Page
+// ============================================
+
+async function renderRecurring() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getRecurringExpenses();
+    if (!result.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(result.error?.message)}</div></div>`;
+      return;
+    }
+
+    const recurring = result.data.recurringExpenses;
+
+    content.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Recurring Expenses</h3>
+          <button class="btn btn-primary" id="add-recurring-btn">
+            <i class="bi bi-plus"></i> Add Recurring
+          </button>
+        </div>
+        <div class="card-body">
+          ${renderRecurringTable(recurring)}
+        </div>
+      </div>
+    `;
+
+    $('#add-recurring-btn').addEventListener('click', () => showRecurringForm(null, () => renderRecurring()));
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function renderRecurringTable(items) {
+  const columns = [
+    { key: 'description', label: 'Description' },
+    { key: 'categoryName', label: 'Category' },
+    { key: 'expectedAmount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.expectedAmount) },
+    { key: 'frequency', label: 'Frequency' },
+    { key: 'lastPaidCycleName', label: 'Last Paid', render: (row) => row.lastPaidCycleName || 'Never' },
+    {
+      key: 'isPaidThisCycle',
+      label: 'This Cycle',
+      render: (row) => row.isPaidThisCycle ?
+        '<span class="badge badge-success">Paid</span>' :
+        '<span class="badge badge-warning">Unpaid</span>'
+    }
+  ];
+
+  const actions = (row) => {
+    let btns = '';
+    if (!row.isPaidThisCycle) {
+      btns += `<button class="btn btn-sm btn-success" onclick="payRecurring('${row.recurringId}')">Mark Paid</button> `;
+    }
+    btns += `<button class="btn btn-icon btn-sm btn-outline" onclick="editRecurring('${row.recurringId}')" title="Edit"><i class="bi bi-pencil"></i></button>`;
+    return btns;
+  };
+
+  return renderTable(columns, items, { emptyMessage: 'No recurring expenses', actions });
+}
+
+async function payRecurring(recurringId) {
+  const result = await Api.getRecurringExpenses();
+  const rec = result.data?.recurringExpenses?.find(r => r.recurringId === recurringId);
+
+  if (!rec) return;
+
+  const today = getTodaySaudi();
+  const banks = DataCache.banks || [];
+
+  const fields = [
+    {
+      name: 'actualAmount',
+      label: 'Actual Amount (SAR)',
+      type: 'number',
+      required: true,
+      value: rec.expectedAmount
+    },
+    {
+      name: 'operationDate',
+      label: 'Date',
+      type: 'date',
+      required: true,
+      value: today
+    },
+    {
+      name: 'method',
+      label: 'Payment Method',
+      type: 'select',
+      value: 'Cash',
+      options: [
+        { value: 'Cash', label: 'Cash' },
+        { value: 'Bank Transfer', label: 'Bank Transfer' }
+      ]
+    },
+    {
+      name: 'bankId',
+      label: 'Bank',
+      type: 'select',
+      value: '',
+      options: [{ value: '', label: 'Select bank...' }, ...banks.map(b => ({ value: b.bankId, label: b.name }))]
+    }
+  ];
+
+  Modal.prompt(`Pay: ${rec.description}`, fields, async (data) => {
+    try {
+      const result = await Api.payRecurring({
+        recurringId: recurringId,
+        ...data
+      });
+
+      if (result.success) {
+        Modal.close();
+        Toast.success('Recurring expense paid');
+        renderRecurring();
+      } else {
+        Toast.error(result.error?.message);
+      }
+    } catch (e) {
+      Toast.error(e.message);
+    }
+  });
+}
+
+function showRecurringForm(rec = null, onSuccess) {
+  const isEdit = rec !== null;
+  const categories = DataCache.categories || [];
+
+  const fields = [
+    {
+      name: 'description',
+      label: 'Description',
+      type: 'text',
+      required: true,
+      value: rec?.description || ''
+    },
+    {
+      name: 'categoryId',
+      label: 'Category',
+      type: 'select',
+      required: true,
+      value: rec?.categoryId || '',
+      options: categories.map(c => ({ value: c.categoryId, label: c.name }))
+    },
+    {
+      name: 'expectedAmount',
+      label: 'Expected Amount (SAR)',
+      type: 'number',
+      required: true,
+      value: rec?.expectedAmount || ''
+    },
+    {
+      name: 'frequency',
+      label: 'Frequency',
+      type: 'select',
+      value: rec?.frequency || 'Monthly',
+      options: [
+        { value: 'Monthly', label: 'Monthly' },
+        { value: 'Quarterly', label: 'Quarterly' },
+        { value: 'Annual', label: 'Annual' }
+      ]
+    },
+    {
+      name: 'dayOfMonth',
+      label: 'Expected Day of Month',
+      type: 'number',
+      value: rec?.dayOfMonth || 1,
+      min: '1',
+      max: '28'
+    }
+  ];
+
+  Modal.prompt(isEdit ? 'Edit Recurring Expense' : 'Add Recurring Expense', fields, async (data) => {
+    try {
+      let result;
+      if (isEdit) {
+        result = await Api.updateRecurring({ recurringId: rec.recurringId, ...data });
+      } else {
+        result = await Api.createRecurring(data);
+      }
+
+      if (result.success) {
+        Modal.close();
+        Toast.success(isEdit ? 'Updated' : 'Created');
+        if (onSuccess) onSuccess();
+      } else {
+        Toast.error(result.error?.message);
+      }
+    } catch (e) {
+      Toast.error(e.message);
+    }
+  });
+}
+
+async function editRecurring(recurringId) {
+  const result = await Api.getRecurringExpenses();
+  const rec = result.data?.recurringExpenses?.find(r => r.recurringId === recurringId);
+  if (rec) {
+    showRecurringForm(rec, () => renderRecurring());
+  }
+}
+
+// ============================================
+// Adjustments Page
+// ============================================
+
+async function renderAdjustments() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getAdjustments();
+    if (!result.success) {
+      content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(result.error?.message)}</div></div>`;
+      return;
+    }
+
+    const adjustments = result.data.adjustments;
+
+    content.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Adjustments</h3>
+          <button class="btn btn-primary" id="add-adjustment-btn">
+            <i class="bi bi-plus"></i> Create Adjustment
+          </button>
+        </div>
+        <div class="card-body">
+          <p class="text-muted mb-2">Adjustments are used to correct errors in closed cycles. They do not modify original records but create offsetting entries.</p>
+          ${renderAdjustmentsTable(adjustments)}
+        </div>
+        <div class="card-footer">
+          <strong>Member Adjustments: ${formatCurrency(result.data.summary.memberAdjustments)}</strong> |
+          <strong>Fund Adjustments: ${formatCurrency(result.data.summary.fundAdjustments)}</strong>
+        </div>
+      </div>
+    `;
+
+    $('#add-adjustment-btn').addEventListener('click', () => showAdjustmentForm(() => renderAdjustments()));
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function renderAdjustmentsTable(adjustments) {
+  const currentCycle = DataCache.getCurrentCycle();
+
+  const columns = [
+    { key: 'operationDate', label: 'Date', render: (row) => formatDateDisplay(row.operationDate) },
+    { key: 'type', label: 'Type', render: (row) => `<span class="badge ${row.type === 'Member' ? 'badge-primary' : 'badge-secondary'}">${row.type}</span>` },
+    { key: 'memberName', label: 'Member', render: (row) => row.memberName || '-' },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => `<span class="${row.amount >= 0 ? 'text-success' : 'text-danger'}">${formatCurrencyWithSign(row.amount)}</span>` },
+    { key: 'reason', label: 'Reason' },
+    { key: 'referenceCycleName', label: 'Ref Cycle', render: (row) => row.referenceCycleName || '-' }
+  ];
+
+  const actions = (row) => {
+    const isOpen = row.cycleId === currentCycle?.cycleId && currentCycle?.status === 'Open';
+    if (!isOpen) return '<span class="text-muted">Locked</span>';
+
+    return `<button class="btn btn-icon btn-sm btn-danger" onclick="deleteAdjustment('${row.adjustmentId}')" title="Delete"><i class="bi bi-trash"></i></button>`;
+  };
+
+  return renderTable(columns, adjustments, { emptyMessage: 'No adjustments', actions });
+}
+
+function deleteAdjustment(adjustmentId) {
+  confirmDelete('Adjustment', adjustmentId, Api.deleteAdjustment, () => renderAdjustments());
+}
+
+// ============================================
+// Settlements Page
+// ============================================
+
+async function renderSettlements() {
+  const content = $('#content-area');
+  content.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const [settlementsRes, membersRes] = await Promise.all([
+      Api.getSettlements(),
+      Api.getMembers({ status: 'Pending Settlement' })
+    ]);
+
+    const settlements = settlementsRes.data?.settlements || [];
+    const pendingMembers = membersRes.data?.members?.filter(m => m.status === 'Pending Settlement') || [];
+
+    content.innerHTML = `
+      ${pendingMembers.length > 0 ? `
+        <div class="card mb-2">
+          <div class="card-header">
+            <h3 class="card-title">Pending Settlements</h3>
+          </div>
+          <div class="card-body">
+            ${renderPendingSettlementsTable(pendingMembers)}
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Settlement History</h3>
+        </div>
+        <div class="card-body">
+          ${renderSettlementsTable(settlements)}
+        </div>
+        <div class="card-footer">
+          <strong>Total Settled: ${formatCurrency(settlementsRes.data?.totalSettled || 0)}</strong>
+        </div>
+      </div>
+    `;
+
+  } catch (e) {
+    content.innerHTML = `<div class="card"><div class="card-body text-danger">Error: ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function renderPendingSettlementsTable(members) {
+  const columns = [
+    { key: 'displayName', label: 'Member' },
+    { key: 'effectiveBalance', label: 'Credit Owed', align: 'right', render: (row) => formatCurrency(Math.abs(row.effectiveBalance)) }
+  ];
+
+  const actions = (row) => `<button class="btn btn-success btn-sm" onclick="settleMember('${row.memberId}')">Settle</button>`;
+
+  return renderTable(columns, members, { emptyMessage: 'No pending settlements', actions });
+}
+
+function renderSettlementsTable(settlements) {
+  const currentCycle = DataCache.getCurrentCycle();
+
+  const columns = [
+    { key: 'operationDate', label: 'Date', render: (row) => formatDateDisplay(row.operationDate) },
+    { key: 'memberName', label: 'Member' },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.amount) },
+    { key: 'isPartial', label: 'Type', render: (row) => row.isPartial ? '<span class="badge badge-warning">Partial</span>' : '<span class="badge badge-success">Full</span>' },
+    { key: 'remainingCredit', label: 'Remaining', align: 'right', render: (row) => row.remainingCredit > 0 ? formatCurrency(row.remainingCredit) : '-' },
+    { key: 'cycleName', label: 'Cycle' }
+  ];
+
+  const actions = (row) => {
+    const isOpen = row.cycleId === currentCycle?.cycleId && currentCycle?.status === 'Open';
+    if (!isOpen) return '<span class="text-muted">Locked</span>';
+
+    return `<button class="btn btn-icon btn-sm btn-danger" onclick="deleteSettlement('${row.settlementId}')" title="Delete"><i class="bi bi-trash"></i></button>`;
+  };
+
+  return renderTable(columns, settlements, { emptyMessage: 'No settlements', actions });
+}
+
+function deleteSettlement(settlementId) {
+  confirmDelete('Settlement', settlementId, Api.deleteSettlement, () => renderSettlements());
+}
+
+// ============================================
+// Reports Page
+// ============================================
+
+async function renderReports() {
+  const content = $('#content-area');
+  const cycles = DataCache.cycles || [];
+  const currentCycle = DataCache.getCurrentCycle();
+
+  const startCycle = cycles[0]?.cycleName || '';
+  const endCycle = currentCycle?.cycleName || '';
+
+  content.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Reports & Export</h3>
+      </div>
+      <div class="card-body">
+        <div class="form-row mb-2">
+          <div class="form-group">
+            <label class="form-label">Start Cycle</label>
+            <select class="form-control" id="report-start">
+              ${cycles.map(c => `<option value="${c.cycleName}" ${c.cycleName === startCycle ? 'selected' : ''}>${escapeHtml(c.cycleName)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">End Cycle</label>
+            <select class="form-control" id="report-end">
+              ${cycles.map(c => `<option value="${c.cycleName}" ${c.cycleName === endCycle ? 'selected' : ''}>${escapeHtml(c.cycleName)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="d-flex gap-1 mb-3">
+          <button class="btn btn-primary" id="generate-report-btn">
+            <i class="bi bi-file-earmark-text"></i> Generate Report
+          </button>
+          <button class="btn btn-success" id="export-excel-btn">
+            <i class="bi bi-file-earmark-excel"></i> Export Excel
+          </button>
+          <button class="btn btn-danger" id="export-pdf-btn">
+            <i class="bi bi-file-earmark-pdf"></i> Export PDF
+          </button>
+        </div>
+
+        <div id="report-content"></div>
+      </div>
+    </div>
+  `;
+
+  $('#generate-report-btn').addEventListener('click', generateReport);
+  $('#export-excel-btn').addEventListener('click', exportExcel);
+  $('#export-pdf-btn').addEventListener('click', exportPdf);
+}
+
+async function generateReport() {
+  const startCycle = $('#report-start').value;
+  const endCycle = $('#report-end').value;
+  const reportContent = $('#report-content');
+
+  reportContent.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const result = await Api.getSnapshot(startCycle, endCycle);
+    if (!result.success) {
+      reportContent.innerHTML = `<div class="text-danger">Error: ${escapeHtml(result.error?.message)}</div>`;
+      return;
+    }
+
+    const data = result.data;
+
+    reportContent.innerHTML = `
+      <h4>Summary: ${escapeHtml(startCycle)} to ${escapeHtml(endCycle)}</h4>
+
+      <div class="stats-grid mb-3">
+        <div class="stat-card">
+          <div class="stat-value">${formatCurrency(data.summary.totalDues)}</div>
+          <div class="stat-label">Total Dues</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${formatCurrency(data.summary.totalPayments)}</div>
+          <div class="stat-label">Total Payments</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${formatCurrency(data.summary.totalExpenses)}</div>
+          <div class="stat-label">Total Expenses</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${formatCurrency(data.summary.closingBalance)}</div>
+          <div class="stat-label">Closing Balance</div>
+        </div>
+      </div>
+
+      <div class="card mb-2">
+        <div class="card-header"><h4 class="card-title">Payments (${data.payments.length})</h4></div>
+        <div class="card-body">${renderReportPaymentsTable(data.payments)}</div>
+      </div>
+
+      <div class="card mb-2">
+        <div class="card-header"><h4 class="card-title">Expenses (${data.expenses.length})</h4></div>
+        <div class="card-body">${renderReportExpensesTable(data.expenses)}</div>
+      </div>
+    `;
+
+    // Store for export
+    window.currentReportData = data;
+
+  } catch (e) {
+    reportContent.innerHTML = `<div class="text-danger">Error: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderReportPaymentsTable(payments) {
+  if (payments.length === 0) return '<p class="text-muted">No payments in range</p>';
+
+  const columns = [
+    { key: 'operationDate', label: 'Date' },
+    { key: 'memberId', label: 'Member', render: (row) => DataCache.getMemberName(row.memberId) },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.amount) },
+    { key: 'cycleId', label: 'Cycle', render: (row) => DataCache.getCycleName(row.cycleId) }
+  ];
+
+  return renderTable(columns, payments, {});
+}
+
+function renderReportExpensesTable(expenses) {
+  if (expenses.length === 0) return '<p class="text-muted">No expenses in range</p>';
+
+  const columns = [
+    { key: 'operationDate', label: 'Date' },
+    { key: 'description', label: 'Description' },
+    { key: 'categoryId', label: 'Category', render: (row) => DataCache.getCategoryName(row.categoryId) },
+    { key: 'amount', label: 'Amount', align: 'right', render: (row) => formatCurrency(row.amount) },
+    { key: 'cycleId', label: 'Cycle', render: (row) => DataCache.getCycleName(row.cycleId) }
+  ];
+
+  return renderTable(columns, expenses, {});
+}
+
+async function exportExcel() {
+  if (!window.currentReportData) {
+    Toast.warning('Please generate a report first');
+    return;
+  }
+
+  const data = window.currentReportData;
+
+  const excelData = {
+    Summary: [{
+      'Total Dues': data.summary.totalDues,
+      'Total Payments': data.summary.totalPayments,
+      'Total Expenses': data.summary.totalExpenses,
+      'Total Adjustments': data.summary.totalAdjustments,
+      'Total Settlements': data.summary.totalSettlements,
+      'Opening Balance': data.summary.openingBalance,
+      'Closing Balance': data.summary.closingBalance
+    }],
+    Dues: data.dues.map(d => ({
+      Cycle: DataCache.getCycleName(d.cycleId),
+      Member: DataCache.getMemberName(d.memberId),
+      Amount: d.amount,
+      Paid: d.paidAmount,
+      'Credit Applied': d.creditApplied,
+      Status: d.status
+    })),
+    Payments: data.payments.map(p => ({
+      Date: p.operationDate,
+      Cycle: DataCache.getCycleName(p.cycleId),
+      Member: DataCache.getMemberName(p.memberId),
+      Amount: p.amount,
+      Method: p.method
+    })),
+    Expenses: data.expenses.map(e => ({
+      Date: e.operationDate,
+      Cycle: DataCache.getCycleName(e.cycleId),
+      Category: DataCache.getCategoryName(e.categoryId),
+      Description: e.description,
+      Amount: e.amount,
+      Type: e.type
+    })),
+    Adjustments: data.adjustments.map(a => ({
+      Date: a.operationDate,
+      Cycle: DataCache.getCycleName(a.cycleId),
+      Member: a.memberId ? DataCache.getMemberName(a.memberId) : '',
+      Type: a.type,
+      Amount: a.amount,
+      Reason: a.reason
+    })),
+    Settlements: data.settlements.map(s => ({
+      Date: s.operationDate,
+      Cycle: DataCache.getCycleName(s.cycleId),
+      Member: DataCache.getMemberName(s.memberId),
+      Amount: s.amount
+    }))
+  };
+
+  ExportUtils.toExcel(excelData, `MajlisFund_${data.range.startCycle}_${data.range.endCycle}`);
+  Toast.success('Excel exported');
+}
+
+async function exportPdf() {
+  if (!window.currentReportData) {
+    Toast.warning('Please generate a report first');
+    return;
+  }
+
+  const data = window.currentReportData;
+
+  const pdfData = {
+    'Summary': [data.summary],
+    'Payments': data.payments.map(p => ({
+      Date: p.operationDate,
+      Member: DataCache.getMemberName(p.memberId),
+      Amount: formatCurrency(p.amount)
+    })),
+    'Expenses': data.expenses.map(e => ({
+      Date: e.operationDate,
+      Description: e.description,
+      Amount: formatCurrency(e.amount)
+    }))
+  };
+
+  ExportUtils.toPdf(
+    `Majlis Fund Report: ${data.range.startCycle} - ${data.range.endCycle}`,
+    pdfData,
+    `MajlisFund_${data.range.startCycle}_${data.range.endCycle}`
+  );
+  Toast.success('PDF exported');
+}
+</script>

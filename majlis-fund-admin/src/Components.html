@@ -1,0 +1,573 @@
+<script>
+/**
+ * Reusable UI Components
+ */
+
+// ============================================
+// Cycle Selector Component
+// ============================================
+
+function renderCycleSelector(selectedCycleId, onChange, options = {}) {
+  const { includeAll = false, onlyOpen = false } = options;
+  const cycles = onlyOpen ? DataCache.getOpenCycles() : DataCache.cycles || [];
+
+  let html = '<select class="form-control" id="cycle-selector">';
+
+  if (includeAll) {
+    html += '<option value="">All Cycles</option>';
+  }
+
+  cycles.forEach(cycle => {
+    const selected = cycle.cycleId === selectedCycleId ? 'selected' : '';
+    const status = cycle.status === 'Open' ? ' (Open)' : '';
+    html += `<option value="${cycle.cycleId}" ${selected}>${escapeHtml(cycle.cycleName)}${status}</option>`;
+  });
+
+  html += '</select>';
+
+  // Attach event after render
+  setTimeout(() => {
+    const selector = $('#cycle-selector');
+    if (selector) {
+      selector.addEventListener('change', (e) => onChange(e.target.value));
+    }
+  }, 0);
+
+  return html;
+}
+
+// ============================================
+// Cycle Range Selector Component
+// ============================================
+
+function renderCycleRangeSelector(startCycle, endCycle, onChange) {
+  const cycles = DataCache.cycles || [];
+
+  let html = `
+    <div class="d-flex gap-1 align-center">
+      <label class="form-label mb-0">From:</label>
+      <select class="form-control" id="start-cycle" style="width: auto;">
+        ${cycles.map(c => `<option value="${c.cycleName}" ${c.cycleName === startCycle ? 'selected' : ''}>${escapeHtml(c.cycleName)}</option>`).join('')}
+      </select>
+      <label class="form-label mb-0">To:</label>
+      <select class="form-control" id="end-cycle" style="width: auto;">
+        ${cycles.map(c => `<option value="${c.cycleName}" ${c.cycleName === endCycle ? 'selected' : ''}>${escapeHtml(c.cycleName)}</option>`).join('')}
+      </select>
+      <button class="btn btn-primary" id="apply-range">Apply</button>
+    </div>
+  `;
+
+  setTimeout(() => {
+    $('#apply-range')?.addEventListener('click', () => {
+      onChange($('#start-cycle').value, $('#end-cycle').value);
+    });
+  }, 0);
+
+  return html;
+}
+
+// ============================================
+// Member Selector Component
+// ============================================
+
+function renderMemberSelector(selectedMemberId, onChange, options = {}) {
+  const { includeAll = false, onlyActive = true } = options;
+  const members = onlyActive ? DataCache.getActiveMembers() : DataCache.members || [];
+
+  let html = '<select class="form-control" id="member-selector">';
+
+  if (includeAll) {
+    html += '<option value="">All Members</option>';
+  }
+
+  members.forEach(member => {
+    const selected = member.memberId === selectedMemberId ? 'selected' : '';
+    html += `<option value="${member.memberId}" ${selected}>${escapeHtml(member.displayName)}</option>`;
+  });
+
+  html += '</select>';
+
+  setTimeout(() => {
+    const selector = $('#member-selector');
+    if (selector) {
+      selector.addEventListener('change', (e) => onChange(e.target.value));
+    }
+  }, 0);
+
+  return html;
+}
+
+// ============================================
+// Payment Form Component
+// ============================================
+
+function showPaymentForm(payment = null, onSuccess) {
+  const isEdit = payment !== null;
+  const title = isEdit ? 'Edit Payment' : 'Record Payment';
+  const today = getTodaySaudi();
+
+  const members = DataCache.getActiveMembers();
+  const banks = DataCache.banks || [];
+
+  const fields = [
+    {
+      name: 'memberId',
+      label: 'Member',
+      type: 'select',
+      required: true,
+      value: payment?.memberId || '',
+      options: members.map(m => ({ value: m.memberId, label: m.displayName }))
+    },
+    {
+      name: 'amount',
+      label: 'Amount (SAR)',
+      type: 'number',
+      required: true,
+      value: payment?.amount || '',
+      min: '0.01',
+      step: '0.01'
+    },
+    {
+      name: 'operationDate',
+      label: 'Date',
+      type: 'date',
+      required: true,
+      value: payment?.operationDate || today
+    },
+    {
+      name: 'method',
+      label: 'Payment Method',
+      type: 'select',
+      required: true,
+      value: payment?.method || 'Cash',
+      options: [
+        { value: 'Cash', label: 'Cash' },
+        { value: 'Bank Transfer', label: 'Bank Transfer' }
+      ]
+    },
+    {
+      name: 'bankId',
+      label: 'Bank (for transfers)',
+      type: 'select',
+      value: payment?.bankId || '',
+      options: [{ value: '', label: 'Select bank...' }, ...banks.map(b => ({ value: b.bankId, label: b.name }))]
+    },
+    {
+      name: 'reference',
+      label: 'Reference Number',
+      type: 'text',
+      value: payment?.reference || ''
+    },
+    {
+      name: 'notes',
+      label: 'Notes',
+      type: 'textarea',
+      value: payment?.notes || ''
+    }
+  ];
+
+  Modal.prompt(title, fields, async (data) => {
+    try {
+      let result;
+      if (isEdit) {
+        result = await Api.updatePayment({
+          paymentId: payment.paymentId,
+          ...data
+        });
+      } else {
+        result = await Api.createPayment(data);
+      }
+
+      if (result.success) {
+        Modal.close();
+        Toast.success(isEdit ? 'Payment updated' : 'Payment recorded');
+        if (onSuccess) onSuccess(result.data);
+      } else {
+        Toast.error(result.error?.message || 'Failed to save payment');
+      }
+    } catch (e) {
+      Toast.error('Error saving payment: ' + e.message);
+    }
+  });
+}
+
+// ============================================
+// Expense Form Component
+// ============================================
+
+function showExpenseForm(expense = null, onSuccess) {
+  const isEdit = expense !== null;
+  const title = isEdit ? 'Edit Expense' : 'Record Expense';
+  const today = getTodaySaudi();
+
+  const categories = DataCache.categories || [];
+  const banks = DataCache.banks || [];
+  const members = DataCache.getActiveMembers();
+
+  const fields = [
+    {
+      name: 'type',
+      label: 'Type',
+      type: 'select',
+      required: true,
+      value: expense?.type || 'General',
+      options: [
+        { value: 'General', label: 'General Expense' },
+        { value: 'Member Purchase', label: 'Member Purchase' }
+      ]
+    },
+    {
+      name: 'categoryId',
+      label: 'Category',
+      type: 'select',
+      required: true,
+      value: expense?.categoryId || '',
+      options: categories.map(c => ({ value: c.categoryId, label: c.name }))
+    },
+    {
+      name: 'memberId',
+      label: 'Member (for Member Purchase)',
+      type: 'select',
+      value: expense?.memberId || '',
+      options: [{ value: '', label: 'Select member...' }, ...members.map(m => ({ value: m.memberId, label: m.displayName }))]
+    },
+    {
+      name: 'amount',
+      label: 'Amount (SAR)',
+      type: 'number',
+      required: true,
+      value: expense?.amount || '',
+      min: '0.01',
+      step: '0.01'
+    },
+    {
+      name: 'operationDate',
+      label: 'Date',
+      type: 'date',
+      required: true,
+      value: expense?.operationDate || today
+    },
+    {
+      name: 'description',
+      label: 'Description',
+      type: 'text',
+      required: true,
+      value: expense?.description || ''
+    },
+    {
+      name: 'method',
+      label: 'Payment Method',
+      type: 'select',
+      required: true,
+      value: expense?.method || 'Cash',
+      options: [
+        { value: 'Cash', label: 'Cash' },
+        { value: 'Bank Transfer', label: 'Bank Transfer' }
+      ]
+    },
+    {
+      name: 'bankId',
+      label: 'Bank (for transfers)',
+      type: 'select',
+      value: expense?.bankId || '',
+      options: [{ value: '', label: 'Select bank...' }, ...banks.map(b => ({ value: b.bankId, label: b.name }))]
+    },
+    {
+      name: 'distributeMonths',
+      label: 'Distribute over months',
+      type: 'number',
+      value: expense?.distributeMonths || 1,
+      min: '1',
+      step: '1'
+    },
+    {
+      name: 'notes',
+      label: 'Notes',
+      type: 'textarea',
+      value: expense?.notes || ''
+    }
+  ];
+
+  Modal.prompt(title, fields, async (data) => {
+    try {
+      data.distributeMonths = parseInt(data.distributeMonths) || 1;
+
+      let result;
+      if (isEdit) {
+        result = await Api.updateExpense({
+          expenseId: expense.expenseId,
+          ...data
+        });
+      } else {
+        result = await Api.createExpense(data);
+      }
+
+      if (result.success) {
+        Modal.close();
+        Toast.success(isEdit ? 'Expense updated' : 'Expense recorded');
+        if (onSuccess) onSuccess(result.data);
+      } else {
+        Toast.error(result.error?.message || 'Failed to save expense');
+      }
+    } catch (e) {
+      Toast.error('Error saving expense: ' + e.message);
+    }
+  });
+}
+
+// ============================================
+// Member Form Component
+// ============================================
+
+function showMemberForm(member = null, onSuccess) {
+  const isEdit = member !== null;
+  const title = isEdit ? 'Edit Member' : 'Add Member';
+
+  const cycles = DataCache.cycles || [];
+
+  const fields = [
+    {
+      name: 'displayName',
+      label: 'Display Name',
+      type: 'text',
+      required: true,
+      value: member?.displayName || ''
+    },
+    {
+      name: 'phone',
+      label: 'Phone Number',
+      type: 'text',
+      value: member?.phone || ''
+    },
+    {
+      name: 'notes',
+      label: 'Notes',
+      type: 'textarea',
+      value: member?.notes || ''
+    }
+  ];
+
+  if (!isEdit) {
+    fields.splice(1, 0, {
+      name: 'joinCycleId',
+      label: 'Join Cycle',
+      type: 'select',
+      required: true,
+      value: DataCache.getCurrentCycle()?.cycleId || '',
+      options: cycles.filter(c => c.status === 'Open').map(c => ({ value: c.cycleId, label: c.cycleName }))
+    });
+  }
+
+  Modal.prompt(title, fields, async (data) => {
+    try {
+      let result;
+      if (isEdit) {
+        result = await Api.updateMember({
+          memberId: member.memberId,
+          ...data
+        });
+      } else {
+        result = await Api.createMember(data);
+      }
+
+      if (result.success) {
+        Modal.close();
+        Toast.success(isEdit ? 'Member updated' : 'Member added');
+        // Refresh cache
+        await DataCache.loadAll();
+        if (onSuccess) onSuccess(result.data);
+      } else {
+        Toast.error(result.error?.message || 'Failed to save member');
+      }
+    } catch (e) {
+      Toast.error('Error saving member: ' + e.message);
+    }
+  });
+}
+
+// ============================================
+// Adjustment Form Component
+// ============================================
+
+function showAdjustmentForm(onSuccess) {
+  const today = getTodaySaudi();
+  const members = DataCache.members || [];
+  const cycles = DataCache.cycles || [];
+
+  const fields = [
+    {
+      name: 'type',
+      label: 'Type',
+      type: 'select',
+      required: true,
+      value: 'Member',
+      options: [
+        { value: 'Member', label: 'Member Adjustment' },
+        { value: 'Fund', label: 'Fund Adjustment' }
+      ]
+    },
+    {
+      name: 'memberId',
+      label: 'Member (for Member Adjustment)',
+      type: 'select',
+      value: '',
+      options: [{ value: '', label: 'Select member...' }, ...members.map(m => ({ value: m.memberId, label: m.displayName }))]
+    },
+    {
+      name: 'amount',
+      label: 'Amount (SAR) - positive or negative',
+      type: 'number',
+      required: true,
+      value: '',
+      step: '0.01'
+    },
+    {
+      name: 'operationDate',
+      label: 'Date',
+      type: 'date',
+      required: true,
+      value: today
+    },
+    {
+      name: 'reason',
+      label: 'Reason (Required)',
+      type: 'textarea',
+      required: true,
+      value: ''
+    },
+    {
+      name: 'referenceCycleId',
+      label: 'Reference Cycle (being corrected)',
+      type: 'select',
+      value: '',
+      options: [{ value: '', label: 'Select cycle...' }, ...cycles.map(c => ({ value: c.cycleId, label: c.cycleName }))]
+    },
+    {
+      name: 'referenceType',
+      label: 'Reference Type',
+      type: 'select',
+      value: '',
+      options: [
+        { value: '', label: 'Select type...' },
+        { value: 'Payment', label: 'Payment' },
+        { value: 'Expense', label: 'Expense' },
+        { value: 'Due', label: 'Due' },
+        { value: 'Other', label: 'Other' }
+      ]
+    }
+  ];
+
+  Modal.prompt('Create Adjustment', fields, async (data) => {
+    try {
+      const result = await Api.createAdjustment(data);
+
+      if (result.success) {
+        Modal.close();
+        Toast.success('Adjustment created');
+        if (onSuccess) onSuccess(result.data);
+      } else {
+        Toast.error(result.error?.message || 'Failed to create adjustment');
+      }
+    } catch (e) {
+      Toast.error('Error creating adjustment: ' + e.message);
+    }
+  });
+}
+
+// ============================================
+// Settlement Form Component
+// ============================================
+
+function showSettlementForm(member, onSuccess) {
+  const today = getTodaySaudi();
+  const remainingCredit = Math.abs(member.effectiveBalance);
+
+  const fields = [
+    {
+      name: 'amount',
+      label: `Amount (SAR) - Remaining: ${formatCurrency(remainingCredit)}`,
+      type: 'number',
+      required: true,
+      value: remainingCredit,
+      min: '0.01',
+      max: remainingCredit.toString(),
+      step: '0.01'
+    },
+    {
+      name: 'operationDate',
+      label: 'Date',
+      type: 'date',
+      required: true,
+      value: today
+    },
+    {
+      name: 'notes',
+      label: 'Notes',
+      type: 'textarea',
+      value: ''
+    }
+  ];
+
+  Modal.prompt(`Settle ${member.displayName}`, fields, async (data) => {
+    try {
+      const result = await Api.createSettlement({
+        memberId: member.memberId,
+        ...data
+      });
+
+      if (result.success) {
+        Modal.close();
+        Toast.success(result.data.isPartial ? 'Partial settlement recorded' : 'Full settlement recorded');
+        if (onSuccess) onSuccess(result.data);
+      } else {
+        Toast.error(result.error?.message || 'Failed to create settlement');
+      }
+    } catch (e) {
+      Toast.error('Error creating settlement: ' + e.message);
+    }
+  });
+}
+
+// ============================================
+// Delete Confirmation
+// ============================================
+
+function confirmDelete(type, id, deleteFunc, onSuccess) {
+  Modal.open({
+    title: `Delete ${type}`,
+    body: `
+      <p>Are you sure you want to delete this ${type.toLowerCase()}?</p>
+      <div class="form-group mt-2">
+        <label class="form-label required">Reason for deletion</label>
+        <textarea class="form-control" id="delete-reason" rows="2" required></textarea>
+      </div>
+    `,
+    footer: `
+      <button class="btn btn-secondary" id="cancel-delete">Cancel</button>
+      <button class="btn btn-danger" id="confirm-delete">Delete</button>
+    `
+  });
+
+  $('#cancel-delete').addEventListener('click', () => Modal.close());
+  $('#confirm-delete').addEventListener('click', async () => {
+    const reason = $('#delete-reason').value.trim();
+    if (!reason) {
+      Toast.error('Please provide a reason for deletion');
+      return;
+    }
+
+    try {
+      const result = await deleteFunc(id, reason);
+      if (result.success) {
+        Modal.close();
+        Toast.success(`${type} deleted`);
+        if (onSuccess) onSuccess();
+      } else {
+        Toast.error(result.error?.message || `Failed to delete ${type.toLowerCase()}`);
+      }
+    } catch (e) {
+      Toast.error(`Error deleting ${type.toLowerCase()}: ` + e.message);
+    }
+  });
+}
+</script>

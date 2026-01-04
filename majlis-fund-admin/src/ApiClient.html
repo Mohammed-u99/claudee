@@ -1,0 +1,267 @@
+<script>
+/**
+ * API Client Module
+ * Provides typed API methods for all endpoints
+ */
+
+const Api = {
+  // ============================================
+  // Settings
+  // ============================================
+  async getSettings() {
+    return await apiCall('getSettings');
+  },
+
+  async updateSettings(settings) {
+    return await apiCall('updateSettings', settings, 'POST');
+  },
+
+  // ============================================
+  // System
+  // ============================================
+  async initializeSystem() {
+    return await apiCall('initializeSystem', {}, 'POST');
+  },
+
+  async runCatchUp() {
+    return await apiCall('runCatchUp', {}, 'POST');
+  },
+
+  async healthCheck() {
+    return await apiCall('healthCheck');
+  },
+
+  // ============================================
+  // Cycles
+  // ============================================
+  async getCycles(params = {}) {
+    return await apiCall('getCycles', params);
+  },
+
+  async getCurrentCycle() {
+    return await apiCall('getCurrentCycle');
+  },
+
+  async closeCycle(cycleId) {
+    return await apiCall('closeCycle', { cycleId }, 'POST');
+  },
+
+  async setDueOverride(cycleId, dueOverride) {
+    return await apiCall('setDueOverride', { cycleId, dueOverride }, 'POST');
+  },
+
+  // ============================================
+  // Members
+  // ============================================
+  async getMembers(params = {}) {
+    return await apiCall('getMembers', params);
+  },
+
+  async getMember(memberId) {
+    return await apiCall('getMember', { memberId });
+  },
+
+  async createMember(data) {
+    return await apiCall('createMember', data, 'POST');
+  },
+
+  async updateMember(data) {
+    return await apiCall('updateMember', data, 'POST');
+  },
+
+  async memberLeave(memberId, endCycleId) {
+    return await apiCall('memberLeave', { memberId, endCycleId }, 'POST');
+  },
+
+  // ============================================
+  // Dues
+  // ============================================
+  async getDues(params = {}) {
+    return await apiCall('getDues', params);
+  },
+
+  // ============================================
+  // Payments
+  // ============================================
+  async getPayments(params = {}) {
+    return await apiCall('getPayments', params);
+  },
+
+  async createPayment(data) {
+    return await apiCall('createPayment', data, 'POST');
+  },
+
+  async updatePayment(data) {
+    return await apiCall('updatePayment', data, 'POST');
+  },
+
+  async deletePayment(paymentId, reason) {
+    return await apiCall('deletePayment', { paymentId, reason }, 'POST');
+  },
+
+  // ============================================
+  // Expenses
+  // ============================================
+  async getExpenses(params = {}) {
+    return await apiCall('getExpenses', params);
+  },
+
+  async createExpense(data) {
+    return await apiCall('createExpense', data, 'POST');
+  },
+
+  async updateExpense(data) {
+    return await apiCall('updateExpense', data, 'POST');
+  },
+
+  async deleteExpense(expenseId, reason) {
+    return await apiCall('deleteExpense', { expenseId, reason }, 'POST');
+  },
+
+  // ============================================
+  // Recurring Expenses
+  // ============================================
+  async getRecurringExpenses(params = {}) {
+    return await apiCall('getRecurringExpenses', params);
+  },
+
+  async createRecurring(data) {
+    return await apiCall('createRecurring', data, 'POST');
+  },
+
+  async updateRecurring(data) {
+    return await apiCall('updateRecurring', data, 'POST');
+  },
+
+  async deleteRecurring(recurringId) {
+    return await apiCall('deleteRecurring', { recurringId }, 'POST');
+  },
+
+  async payRecurring(data) {
+    return await apiCall('payRecurring', data, 'POST');
+  },
+
+  // ============================================
+  // Adjustments
+  // ============================================
+  async getAdjustments(params = {}) {
+    return await apiCall('getAdjustments', params);
+  },
+
+  async createAdjustment(data) {
+    return await apiCall('createAdjustment', data, 'POST');
+  },
+
+  async deleteAdjustment(adjustmentId, reason) {
+    return await apiCall('deleteAdjustment', { adjustmentId, reason }, 'POST');
+  },
+
+  // ============================================
+  // Settlements
+  // ============================================
+  async getSettlements(params = {}) {
+    return await apiCall('getSettlements', params);
+  },
+
+  async createSettlement(data) {
+    return await apiCall('createSettlement', data, 'POST');
+  },
+
+  async deleteSettlement(settlementId, reason) {
+    return await apiCall('deleteSettlement', { settlementId, reason }, 'POST');
+  },
+
+  // ============================================
+  // Reference Data
+  // ============================================
+  async getBanks() {
+    return await apiCall('getBanks');
+  },
+
+  async getCategories() {
+    return await apiCall('getCategories');
+  },
+
+  // ============================================
+  // Audit Log
+  // ============================================
+  async getAuditLog(params = {}) {
+    return await apiCall('getAuditLog', params);
+  },
+
+  // ============================================
+  // Dashboard
+  // ============================================
+  async getDashboard() {
+    return await apiCall('getDashboard');
+  },
+
+  // ============================================
+  // Reports / Snapshot
+  // ============================================
+  async getSnapshot(startCycle, endCycle) {
+    return await apiCall('getSnapshot', { startCycle, endCycle });
+  }
+};
+
+// Cache for reference data
+const DataCache = {
+  banks: null,
+  categories: null,
+  cycles: null,
+  members: null,
+
+  async loadAll() {
+    const [banksRes, categoriesRes, cyclesRes, membersRes] = await Promise.all([
+      Api.getBanks(),
+      Api.getCategories(),
+      Api.getCycles(),
+      Api.getMembers()
+    ]);
+
+    if (banksRes.success) this.banks = banksRes.data.banks;
+    if (categoriesRes.success) this.categories = categoriesRes.data.categories;
+    if (cyclesRes.success) this.cycles = cyclesRes.data.cycles;
+    if (membersRes.success) this.members = membersRes.data.members;
+  },
+
+  getBankName(bankId) {
+    if (!this.banks) return '';
+    const bank = this.banks.find(b => b.bankId === bankId);
+    return bank ? bank.name : '';
+  },
+
+  getCategoryName(categoryId) {
+    if (!this.categories) return '';
+    const cat = this.categories.find(c => c.categoryId === categoryId);
+    return cat ? cat.name : '';
+  },
+
+  getCycleName(cycleId) {
+    if (!this.cycles) return '';
+    const cycle = this.cycles.find(c => c.cycleId === cycleId);
+    return cycle ? cycle.cycleName : '';
+  },
+
+  getMemberName(memberId) {
+    if (!this.members) return '';
+    const member = this.members.find(m => m.memberId === memberId);
+    return member ? member.displayName : '';
+  },
+
+  getActiveMembers() {
+    if (!this.members) return [];
+    return this.members.filter(m => m.status === 'Active');
+  },
+
+  getOpenCycles() {
+    if (!this.cycles) return [];
+    return this.cycles.filter(c => c.status === 'Open');
+  },
+
+  getCurrentCycle() {
+    if (!this.cycles) return null;
+    return this.cycles.find(c => c.status === 'Open');
+  }
+};
+</script>

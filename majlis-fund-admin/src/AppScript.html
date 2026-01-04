@@ -1,0 +1,68 @@
+<script>
+/**
+ * Apps Script Client Bridge
+ * Handles communication between client-side JS and Apps Script backend
+ */
+
+// Get the base URL for API calls (same as current page)
+const API_BASE = window.location.href.split('?')[0];
+
+/**
+ * Make an API call to the Apps Script backend
+ */
+async function apiCall(action, params = {}, method = 'GET') {
+  const authToken = localStorage.getItem('majlis_auth_token') || '';
+
+  try {
+    if (method === 'GET') {
+      const queryParams = new URLSearchParams({
+        action: action,
+        auth: authToken,
+        ...params
+      });
+      const response = await fetch(`${API_BASE}?${queryParams.toString()}`);
+      return await response.json();
+    } else {
+      const response = await fetch(API_BASE, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          action: action,
+          auth: authToken,
+          ...params
+        })
+      });
+      return await response.json();
+    }
+  } catch (error) {
+    console.error('API call failed:', error);
+    return {
+      success: false,
+      error: {
+        code: 'NETWORK_ERROR',
+        message: error.message || 'Network error occurred'
+      }
+    };
+  }
+}
+
+/**
+ * Alternative: Use google.script.run for Apps Script calls
+ * This is more reliable within the Apps Script environment
+ */
+function gsRun(functionName, ...args) {
+  return new Promise((resolve, reject) => {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)
+        [functionName](...args);
+    } else {
+      // Fallback to fetch API
+      reject(new Error('google.script.run not available'));
+    }
+  });
+}
+</script>
